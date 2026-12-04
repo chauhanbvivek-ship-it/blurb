@@ -10,17 +10,19 @@ Team: Angie Choi, Vivek Chauhan, Mariya Siddiqui, Sunni Lowe
 
 Blurb helps readers discover graphic novels and comics through data-driven recommendations. The application is backed by the [UCSD Goodreads Book Graph](https://mengtingwan.github.io/data/goodreads.html) (Comics & Graphic subset), which contains:
 
+Counts below are from the complete local import and verified against PostgreSQL.
+
 | Table | Rows |
 |---|---|
-| books | 89,311 |
-| authors | 39,551 |
-| book_authors | 107,425 |
-| genres | 38 |
-| book_genres | 298,012 |
-| users | 603,668 |
-| interactions | 7,322,579 |
-| reviews | 542,070 |
-| similar_books | 393,562 |
+| books | 89,411 |
+| authors | 31,703 |
+| book_authors | 207,362 |
+| genres | 10 |
+| book_genres | 295,658 |
+| users | 342,415 |
+| interactions | 7,347,630 |
+| reviews | 542,338 |
+| similar_books | 393,467 |
 
 ## Database
 
@@ -35,7 +37,7 @@ See [`schema.sql`](schema.sql) for the full DDL. The ER diagram is in [`er_diagr
 
 **9 tables** in 3NF:
 - `books` — one row per book (89K)
-- `authors` — one row per author (40K)
+- `authors` — one row per author (31.7K)
 - `book_authors` — many-to-many junction
 - `genres` / `book_genres` — genre tags with tag counts
 - `users` — reader identifiers (anonymised 32-char hex hashes)
@@ -45,7 +47,7 @@ See [`schema.sql`](schema.sql) for the full DDL. The ER diagram is in [`er_diagr
 
 ## Data Cleaning & Entity Resolution
 
-The raw dataset is five gzip-compressed JSON files (one JSON object per line). The ETL script [`load_data.py`](load_data.py) handles all cleaning:
+The raw dataset is five gzip-compressed JSON files (one JSON object per line). The ETL script [`etl/load_data.py`](etl/load_data.py) handles all cleaning:
 
 1. **Type coercion** — Every numeric field in the source JSON is a string. The ETL converts to `INT`, `BIGINT`, `NUMERIC`, or `FLOAT` as appropriate. Empty strings become `NULL`.
 
@@ -59,29 +61,58 @@ The raw dataset is five gzip-compressed JSON files (one JSON object per line). T
 
 6. **Streaming bulk load** — The 7.3M-row interactions file is streamed in batches of 500K rows using PostgreSQL `COPY` (tab-separated, `\N` for NULLs) to avoid loading the entire file into memory.
 
-## How to Reproduce the Database
+## Run Locally
+
+### Requirements
+
+- PostgreSQL 16
+- Node.js 20 or newer
+- Python 3
+
+### First-time database setup
+
+The local setup script installs the Python dependencies, downloads the source dataset (about 620 MB compressed), creates the local database, and runs the ETL:
 
 ```bash
-# 1. Install dependencies
-pip install psycopg2-binary requests
-
-# 2. Download the raw data (~1.5 GB)
-python download_goodreads.py          # saves to ./data/
-
-# 3. Set connection env vars (or edit defaults in load_data.py)
-export RDS_HOST="database-1.cwfuy7jt6vft.us-east-1.rds.amazonaws.com"
-export RDS_PASS="<password>"
-
-# 4. Create schema
-psql "$CONNECTION_STRING" -f schema.sql
-
-# 5. Run ETL (~15 min on a laptop)
-python load_data.py
+./server/setup-local-db.sh
 ```
+
+The import takes about 15 minutes on a laptop. The script creates `server/.env.local` for the local API connection. To intentionally replace an existing local import, run `./server/setup-local-db.sh --replace-existing`; this recreates the database tables.
+
+### Start the application
+
+In one terminal, start the API:
+
+```bash
+cd server
+npm install
+npm start
+```
+
+In a second terminal, start the frontend:
+
+```bash
+cd client
+npm install
+cp .env.example .env
+npm run dev
+```
+
+Open the local URL printed by Vite. The frontend connects to `http://localhost:3000` by default; set `VITE_API_BASE_URL` in `client/.env` to use another API URL. For an existing PostgreSQL database instead of the local setup, configure `DATABASE_URL` and `DATABASE_SSL` in `server/.env` using [`server/.env.example`](server/.env.example).
+
+## Dependencies
+
+Dependency lists and lockfiles are included in the repository:
+
+- Python ETL/downloader: [`etl/requirements.txt`](etl/requirements.txt)
+- Node.js API: [`server/package.json`](server/package.json) and [`server/package-lock.json`](server/package-lock.json)
+- React frontend: [`client/package.json`](client/package.json) and [`client/package-lock.json`](client/package-lock.json)
+
+Install packages locally with the commands above. Generated package directories (`node_modules` and `.venv`) and downloaded source data are excluded from Git.
 
 ## Queries
 
-All 12 queries are in [`queries.sql`](queries.sql): 8 simple, 4 complex.
+[`queries.sql`](queries.sql) preserves the original Milestone 3 query numbering (8 simple, 4 complex). The final API specification uses revised query labels for its core complex features; the optimization table below follows those API-spec labels, and the implemented SQL is in [`server/routes.js`](server/routes.js).
 
 ### Complex Queries — Optimization Summary
 
@@ -94,7 +125,9 @@ All 12 queries are in [`queries.sql`](queries.sql): 8 simple, 4 complex.
 
 **"Before" conditions:** all custom indexes dropped, `max_parallel_workers_per_gather = 0`, `enable_hashjoin = off`.
 
-**"After" conditions:** custom indexes created (see below), default parallelism and join settings.
+**"After" conditions:** custom indexes created (see below); other planner settings are unchanged except for Q11's benchmark-only `enable_seqscan` override noted below.
+
+The revised API-spec numbering differs from the original SQL file: Readers Also Loved is Q3, Hidden Gems Q4, Top-Rated Authors Q5, and Divisive Books Q11. In the original `queries.sql`, Readers Also Loved is Q9, Hidden Gems Q10, and Divisive Books Q11; it has Q8 Prolific Authors instead of the revised Top-Rated Authors query.
 
 ### Indexes
 
@@ -120,15 +153,25 @@ CREATE INDEX idx_similar_books_target ON similar_books (similar_book_id);
 CREATE INDEX idx_books_title ON books (title);
 ```
 
+## Frontend
+
+The standalone React and Material UI client lives in [`client/`](client/README.md). To create production assets, run `npm run build` from `client/`.
+
 ## Repository Structure
 
 ```
 ├── README.md              ← this file
+├── client/                ← standalone React + Material UI frontend
+├── server/                ← standalone Node.js API
 ├── schema.sql             ← DDL (CREATE TABLE statements)
 ├── queries.sql            ← all 12 queries with comments
 ├── er_diagram.svg         ← entity-relationship diagram
-├── load_data.py           ← streaming ETL pipeline
-├── download_goodreads.py  ← dataset download helper
+├── etl/                   ← data download, cleaning, ingestion, dependencies
+│   ├── download_goodreads.py
+│   ├── load_data.py
+│   └── requirements.txt
+├── server/package.json    ← API dependencies and scripts
+├── client/package.json    ← frontend dependencies and scripts
 ├── .gitignore             ← excludes data/, .env, etc.
 └── data/                  ← raw JSON files (not committed)
 ```

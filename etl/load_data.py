@@ -1,6 +1,6 @@
 """
 ETL script: stream Goodreads JSON → CSV → PostgreSQL COPY.
-Run:  python3 load_data.py
+Run:  python3 etl/load_data.py
 """
 
 import csv
@@ -13,7 +13,8 @@ from datetime import datetime
 
 import psycopg2
 
-DATA = os.path.join(os.path.dirname(__file__), "data")
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(REPO_ROOT, "data")
 
 def connect():
     return psycopg2.connect(
@@ -22,7 +23,7 @@ def connect():
         dbname=os.environ.get("RDS_DB", "blurb"),
         user=os.environ.get("RDS_USER", "postgres"),
         password=os.environ.get("RDS_PASS", ""),
-        sslmode="require",
+        sslmode=os.environ.get("RDS_SSLMODE", "require"),
     )
 
 def safe_int(v):
@@ -272,6 +273,12 @@ def load_similar_books(cur, pairs, book_ids):
 
 def create_indexes(cur):
     print("Creating indexes...")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_interactions_rating_user_book ON interactions (rating, user_id, book_id) WHERE rating >= 4;")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_reviews_book_engagement ON reviews (book_id, n_votes DESC, n_comments DESC) WHERE review_text IS NOT NULL;")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_books_pubyear ON books (publication_year) WHERE publication_year IS NOT NULL;")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_books_title_lower ON books (LOWER(title) text_pattern_ops);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_book_genres_book_tagcount ON book_genres (book_id, tag_count DESC, genre_id);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_book_authors_author ON book_authors (author_id, book_id);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_books_title ON books (title);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_interactions_book_rating ON interactions (book_id, rating);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_interactions_user ON interactions (user_id);")

@@ -1,11 +1,19 @@
-# Raw data files (too large for GitHub — download with download_goodreads.py)
+# Raw data files (too large for GitHub — download with etl/download_goodreads.py)
 data/*.json.gz
 data/*.json
+data/*.part
 
 # Python
 __pycache__/
 *.pyc
+.venv/
 .env
+server/.env
+server/.env.local
+server/.env.local.*
+server/node_modules/
+client/node_modules/
+client/dist/
 
 # OS
 .DS_Store

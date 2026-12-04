@@ -3,8 +3,8 @@ Download the five UCSD Goodreads files our project needs.
 
 Usage:
     pip install requests
-    python download_goodreads.py                 # saves into ./data
-    python download_goodreads.py --genre poetry  # a different genre subset
+    python etl/download_goodreads.py                 # saves into ./data
+    python etl/download_goodreads.py --genre poetry  # a different genre subset
 
 Skips files that are already fully downloaded, so it is safe to re-run
 if your connection drops.
@@ -13,6 +13,7 @@ import argparse, os, sys
 import requests
 
 BASE = "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def files_for(genre):
@@ -48,7 +49,7 @@ def download(url, dest):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--genre", default="comics_graphic")
-    ap.add_argument("--dir", default="./data")
+    ap.add_argument("--dir", default=os.path.join(REPO_ROOT, "data"))
     a = ap.parse_args()
     os.makedirs(a.dir, exist_ok=True)
 
